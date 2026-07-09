@@ -10,7 +10,7 @@ import { ConnectionError, ValidationError, errorToToolResult } from "../../utils
  */
 const DEFAULT_MASTER_URL = "http://10.44.0.11:30188";
 
-function resolveMasterUrl(override?: string): string {
+export function resolveMasterUrl(override?: string): string {
   const raw = (override ?? process.env.CLOUDHOME_COMFYUI_MASTER_URL ?? DEFAULT_MASTER_URL).trim();
   return raw.replace(/\/+$/, "");
 }
@@ -71,7 +71,7 @@ async function isWorkerReachable(base: string, timeoutMs: number): Promise<boole
  * on the delegate-only, model-less Cloudhome master produces nothing / errors.
  * This is the exact repeated failure mode we guard against.
  */
-function hasDistributedCollector(workflow: Record<string, unknown>): boolean {
+export function hasDistributedCollector(workflow: Record<string, unknown>): boolean {
   return Object.values(workflow).some((node) => {
     if (node === null || typeof node !== "object") return false;
     const classType = (node as { class_type?: unknown }).class_type;
