@@ -69,7 +69,7 @@ A `comfy-researcher` agent (or enhanced `comfy-explorer`) that:
 4. **`comfy-explorer` agent** — Read cache to understand node context when exploring packs
 
 ### Next Steps
-- [ ] Create `comfy-researcher` agent definition in `plugin/agents/researcher.md`
-- [ ] Add skill cache layer to `generate_node_skill` tool
+- [x] Create `comfy-researcher` agent definition in `plugin/agents/researcher.md`
+- [x] Add skill cache layer to `generate_node_skill` tool (`src/services/skill-cache.ts`, `~/.comfyui-mcp/skill-cache`)
 - [ ] Wire cache into `visualize_workflow` for category lookups
-- [ ] Add `/comfy-research "better face detail"` slash command
+- [x] Add `/comfy-research "better face detail"` slash command (`plugin/commands/research.md`)
