@@ -71,5 +71,5 @@ A `comfy-researcher` agent (or enhanced `comfy-explorer`) that:
 ### Next Steps
 - [x] Create `comfy-researcher` agent definition in `plugin/agents/researcher.md`
 - [x] Add skill cache layer to `generate_node_skill` tool (`src/services/skill-cache.ts`, `~/.comfyui-mcp/skill-cache`)
-- [ ] Wire cache into `visualize_workflow` for category lookups
+- [x] Wire cache into `visualize_workflow` for category lookups (`loadCachedCategoryMap` in `skill-cache.ts`, `mermaid-converter.ts`, `workflow-sections.ts`, `workflow-visualize.ts`)
 - [x] Add `/comfy-research "better face detail"` slash command (`plugin/commands/research.md`)

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { generateSkill } from "./skill-generator.js";
@@ -14,6 +14,7 @@ export interface SkillCacheMetadata {
   version: string;
   cachedAt: string;
   contentHash: string;
+  categoryMap?: Record<string, string>;
 }
 
 export interface GenerateSkillCachedOptions {
@@ -105,6 +106,32 @@ async function resolveVersion(
   return `source-${shortHash(normalized)}`;
 }
 
+function parseCategoryMap(raw: unknown): Record<string, string> | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return undefined;
+  }
+  const map: Record<string, string> = {};
+  for (const [className, category] of Object.entries(raw)) {
+    if (typeof category === "string" && category.trim() && category.trim().toLowerCase() !== "unknown") {
+      map[className] = category.trim();
+    }
+  }
+  return Object.keys(map).length > 0 ? map : undefined;
+}
+
+export function extractCategoryMapFromSkillMarkdown(markdown: string): Record<string, string> {
+  const map: Record<string, string> = {};
+  const pattern = /\*\*Class\*\*:\s*`([^`]+)`\s*\r?\n\*\*Category\*\*:\s*(.+)/g;
+  for (const match of markdown.matchAll(pattern)) {
+    const className = match[1]?.trim();
+    const category = match[2]?.trim();
+    if (className && category && category.toLowerCase() !== "unknown") {
+      map[className] = category;
+    }
+  }
+  return map;
+}
+
 function parseMetadata(raw: string): SkillCacheMetadata | undefined {
   try {
     const data = JSON.parse(raw) as Partial<SkillCacheMetadata>;
@@ -114,11 +141,13 @@ function parseMetadata(raw: string): SkillCacheMetadata | undefined {
       typeof data.cachedAt === "string" &&
       typeof data.contentHash === "string"
     ) {
+      const categoryMap = parseCategoryMap(data.categoryMap);
       return {
         source: data.source,
         version: data.version,
         cachedAt: data.cachedAt,
         contentHash: data.contentHash,
+        ...(categoryMap ? { categoryMap } : {}),
       };
     }
   } catch {
@@ -218,11 +247,13 @@ export async function generateSkillCached(
   }
 
   const markdown = await deps.generate(source);
+  const categoryMap = extractCategoryMapFromSkillMarkdown(markdown);
   const metadata: SkillCacheMetadata = {
     source,
     version,
     cachedAt: deps.now().toISOString(),
     contentHash: contentHash(markdown),
+    ...(Object.keys(categoryMap).length > 0 ? { categoryMap } : {}),
   };
 
   try {
@@ -235,4 +266,41 @@ export async function generateSkillCached(
   }
 
   return { markdown, cacheHit: false, cacheDir: dir, safeKey, metadata };
+}
+
+export async function loadCachedCategoryMap(dir = cacheDir()): Promise<Record<string, string>> {
+  const merged: Record<string, string> = {};
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch (err) {
+    if (isNotFoundError(err)) return merged;
+    logger.warn("Skill cache directory unreadable for category lookup", {
+      dir,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return merged;
+  }
+
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const entryDir = join(dir, entry.name);
+    try {
+      const metadataRaw = await readFile(join(entryDir, "metadata.json"), "utf-8");
+      const metadata = parseMetadata(metadataRaw);
+      if (metadata?.categoryMap) {
+        Object.assign(merged, metadata.categoryMap);
+        continue;
+      }
+    } catch (err) {
+      if (!isNotFoundError(err)) continue;
+    }
+    try {
+      const markdown = await readFile(join(entryDir, "SKILL.md"), "utf-8");
+      Object.assign(merged, extractCategoryMapFromSkillMarkdown(markdown));
+    } catch {
+      // Ignore missing or unreadable legacy SKILL.md entries.
+    }
+  }
+  return merged;
 }

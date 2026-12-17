@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { WorkflowJSON } from "../comfyui/types.js";
+import type { ObjectInfo, WorkflowJSON } from "../comfyui/types.js";
 import { convertToMermaid } from "../services/mermaid-converter.js";
 import { parseMermaid, resolveWorkflow } from "../services/mermaid-parser.js";
 import { getObjectInfo } from "../comfyui/client.js";
@@ -14,6 +14,7 @@ import {
   generateSummary,
 } from "../services/hierarchical-mermaid.js";
 import { isUiFormat, convertUiToApi } from "../services/workflow-converter.js";
+import { loadCachedCategoryMap } from "../services/skill-cache.js";
 
 function parseWorkflow(input: unknown): WorkflowJSON {
   if (typeof input === "string") {
@@ -70,9 +71,11 @@ export function registerWorkflowVisualizeTools(server: McpServer): void {
           throw new ValidationError("Workflow contains no nodes");
         }
 
+        const categoryMap = await loadCachedCategoryMap();
         const mermaid = convertToMermaid(parsed, {
           showValues: show_values,
           direction,
+          categoryMap,
         });
 
         return {
@@ -200,11 +203,25 @@ export function registerWorkflowVisualizeTools(server: McpServer): void {
         logger.info(`Hierarchical visualization: view=${view}`);
         let parsed = parseWorkflow(workflow);
 
-        // Fetch object_info for category-based section detection
-        const objectInfo = await getObjectInfo();
+        const categoryMap = await loadCachedCategoryMap();
+        const uiFormat = isUiFormat(parsed);
+
+        // Fetch object_info for category-based section detection; fall back to
+        // cached skill categories if ComfyUI is unreachable on an API workflow.
+        let objectInfo: ObjectInfo = {};
+        try {
+          objectInfo = await getObjectInfo();
+        } catch (err) {
+          if (uiFormat || Object.keys(categoryMap).length === 0) {
+            throw err;
+          }
+          logger.warn("Could not fetch object_info; falling back to cached skill categories", {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
 
         // Auto-detect and convert UI format
-        if (isUiFormat(parsed)) {
+        if (uiFormat) {
           const converted = convertUiToApi(parsed as never, objectInfo);
           parsed = converted.workflow;
         }
@@ -213,7 +230,7 @@ export function registerWorkflowVisualizeTools(server: McpServer): void {
         if (nodeCount === 0) {
           throw new ValidationError("Workflow contains no nodes");
         }
-        const detection = detectSections(parsed, objectInfo);
+        const detection = detectSections(parsed, objectInfo, categoryMap);
         const { sections, virtualEdges, nodeToSection, getSetNodeIds } = detection;
 
         if (view === "summary") {

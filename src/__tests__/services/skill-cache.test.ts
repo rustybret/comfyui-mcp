@@ -46,7 +46,7 @@ vi.mock("../../utils/logger.js", () => ({
   logger: loggerMock,
 }));
 
-import { generateSkillCached } from "../../services/skill-cache.js";
+import { generateSkillCached, loadCachedCategoryMap } from "../../services/skill-cache.js";
 
 function ensureDir(path: string): void {
   if (path === dirname(path)) {
@@ -204,5 +204,24 @@ describe("generateSkillCached", () => {
     expect(result.markdown).toBe("# Generated Skill");
     expect(generateSkillMock).toHaveBeenCalledTimes(1);
     expect(loggerMock.warn).toHaveBeenCalled();
+  });
+
+  it("persists categoryMap in metadata and loads merged categories across cached packs", async () => {
+    generateSkillMock.mockResolvedValueOnce([
+      "# Impact Pack",
+      "### Face Detailer",
+      "**Class**: `FaceDetailer`",
+      "**Category**: ImpactPack/Detailer/sampling",
+    ].join("\n"));
+
+    const first = await generateSkillCached("comfyui-impact-pack");
+    expect(first.metadata.categoryMap).toEqual({
+      FaceDetailer: "ImpactPack/Detailer/sampling",
+    });
+
+    const loaded = await loadCachedCategoryMap(CACHE_ROOT);
+    expect(loaded).toEqual({
+      FaceDetailer: "ImpactPack/Detailer/sampling",
+    });
   });
 });

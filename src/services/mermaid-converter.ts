@@ -11,6 +11,7 @@ export type NodeCategory =
 interface MermaidOptions {
   showValues?: boolean;
   direction?: "LR" | "TB";
+  categoryMap?: Readonly<Record<string, string>>;
 }
 
 export interface ConnectionEdge {
@@ -54,9 +55,35 @@ const CATEGORY_MATCHERS: Array<{ category: NodeCategory; test: (ct: string) => b
   },
 ];
 
-function categorizeNode(classType: string): NodeCategory {
+function mapRawCategoryToNodeCategory(rawCategory: string): NodeCategory {
+  const parts = rawCategory
+    .replace(/[^\p{L}\p{N}\s/\-_]/gu, "")
+    .toLowerCase()
+    .split("/")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  for (const part of parts) {
+    if (part === "loaders" || part === "loading" || part === "bootleg" || part === "gguf" || part === "rgthree") {
+      return "loading";
+    }
+    if (part === "conditioning") return "conditioning";
+    if (part === "sampling") return "sampling";
+    if (part === "image" || part === "latent" || part === "mask" || part === "seedvr2") return "image";
+    if (part === "output" || part === "video helper suite") return "output";
+  }
+  return "utility";
+}
+
+function categorizeNode(
+  classType: string,
+  categoryMap?: Readonly<Record<string, string>>,
+): NodeCategory {
   for (const matcher of CATEGORY_MATCHERS) {
     if (matcher.test(classType)) return matcher.category;
+  }
+  const cachedCategory = categoryMap?.[classType];
+  if (cachedCategory) {
+    return mapRawCategoryToNodeCategory(cachedCategory);
   }
   return "utility";
 }
@@ -212,13 +239,13 @@ export function convertToMermaid(
   workflow: WorkflowJSON,
   options: MermaidOptions = {},
 ): string {
-  const { showValues = true, direction = "LR" } = options;
+  const { showValues = true, direction = "LR", categoryMap } = options;
   const lines: string[] = [`flowchart ${direction}`];
 
   // Group nodes by category
   const groups = new Map<NodeCategory, Array<{ id: string; node: WorkflowNode }>>();
   for (const [id, node] of Object.entries(workflow)) {
-    const cat = categorizeNode(node.class_type);
+    const cat = categorizeNode(node.class_type, categoryMap);
     if (!groups.has(cat)) groups.set(cat, []);
     groups.get(cat)!.push({ id, node });
   }

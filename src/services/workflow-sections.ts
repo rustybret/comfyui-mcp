@@ -184,6 +184,7 @@ function resolveGetSetConnections(
 export function detectSections(
   workflow: WorkflowJSON,
   objectInfo: ObjectInfo,
+  categoryMap?: Readonly<Record<string, string>>,
 ): DetectionResult {
   const virtualEdges = resolveGetSetPairs(workflow);
   const getSetNodeIds = new Set<string>();
@@ -198,7 +199,7 @@ export function detectSections(
     }
   }
 
-  // Assign each non-Get/Set node to a section based on object_info category
+  // Assign each non-Get/Set node to a section based on object_info or cached skill category
   const nodeToSection = new Map<string, string>();
   const sectionNodes = new Map<string, Set<string>>();
 
@@ -206,7 +207,7 @@ export function detectSections(
     if (getSetNodeIds.has(id)) continue;
 
     const def = objectInfo[node.class_type];
-    const rawCategory = def?.category ?? "utility";
+    const rawCategory = def?.category ?? categoryMap?.[node.class_type] ?? "utility";
     const section = normalizeCategoryName(rawCategory);
 
     nodeToSection.set(id, section);
