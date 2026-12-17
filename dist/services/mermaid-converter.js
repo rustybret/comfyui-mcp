@@ -28,10 +28,36 @@ const CATEGORY_MATCHERS = [
             ct.startsWith("ImageUpscale"),
     },
 ];
-function categorizeNode(classType) {
+function mapRawCategoryToNodeCategory(rawCategory) {
+    const parts = rawCategory
+        .replace(/[^\p{L}\p{N}\s/\-_]/gu, "")
+        .toLowerCase()
+        .split("/")
+        .map((p) => p.trim())
+        .filter(Boolean);
+    for (const part of parts) {
+        if (part === "loaders" || part === "loading" || part === "bootleg" || part === "gguf" || part === "rgthree") {
+            return "loading";
+        }
+        if (part === "conditioning")
+            return "conditioning";
+        if (part === "sampling")
+            return "sampling";
+        if (part === "image" || part === "latent" || part === "mask" || part === "seedvr2")
+            return "image";
+        if (part === "output" || part === "video helper suite")
+            return "output";
+    }
+    return "utility";
+}
+function categorizeNode(classType, categoryMap) {
     for (const matcher of CATEGORY_MATCHERS) {
         if (matcher.test(classType))
             return matcher.category;
+    }
+    const cachedCategory = categoryMap?.[classType];
+    if (cachedCategory) {
+        return mapRawCategoryToNodeCategory(cachedCategory);
     }
     return "utility";
 }
@@ -167,12 +193,12 @@ export function escapeForMermaid(str) {
     return str.replace(/"/g, "#quot;");
 }
 export function convertToMermaid(workflow, options = {}) {
-    const { showValues = true, direction = "LR" } = options;
+    const { showValues = true, direction = "LR", categoryMap } = options;
     const lines = [`flowchart ${direction}`];
     // Group nodes by category
     const groups = new Map();
     for (const [id, node] of Object.entries(workflow)) {
-        const cat = categorizeNode(node.class_type);
+        const cat = categorizeNode(node.class_type, categoryMap);
         if (!groups.has(cat))
             groups.set(cat, []);
         groups.get(cat).push({ id, node });

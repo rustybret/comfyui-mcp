@@ -136,7 +136,7 @@ function resolveGetSetConnections(workflow, virtualEdges) {
     }
     return resolved;
 }
-export function detectSections(workflow, objectInfo) {
+export function detectSections(workflow, objectInfo, categoryMap) {
     const virtualEdges = resolveGetSetPairs(workflow);
     const getSetNodeIds = new Set();
     for (const ve of virtualEdges) {
@@ -149,14 +149,14 @@ export function detectSections(workflow, objectInfo) {
             getSetNodeIds.add(id);
         }
     }
-    // Assign each non-Get/Set node to a section based on object_info category
+    // Assign each non-Get/Set node to a section based on object_info or cached skill category
     const nodeToSection = new Map();
     const sectionNodes = new Map();
     for (const [id, node] of Object.entries(workflow)) {
         if (getSetNodeIds.has(id))
             continue;
         const def = objectInfo[node.class_type];
-        const rawCategory = def?.category ?? "utility";
+        const rawCategory = def?.category ?? categoryMap?.[node.class_type] ?? "utility";
         const section = normalizeCategoryName(rawCategory);
         nodeToSection.set(id, section);
         if (!sectionNodes.has(section))

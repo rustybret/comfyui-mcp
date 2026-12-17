@@ -7,6 +7,7 @@ import { logger } from "../utils/logger.js";
 import { detectSections } from "../services/workflow-sections.js";
 import { generateOverview, generateSectionDetail, listSections, generateSummary, } from "../services/hierarchical-mermaid.js";
 import { isUiFormat, convertUiToApi } from "../services/workflow-converter.js";
+import { loadCachedCategoryMap } from "../services/skill-cache.js";
 function parseWorkflow(input) {
     if (typeof input === "string") {
         try {
@@ -56,9 +57,11 @@ export function registerWorkflowVisualizeTools(server) {
             if (nodeCount === 0) {
                 throw new ValidationError("Workflow contains no nodes");
             }
+            const categoryMap = await loadCachedCategoryMap();
             const mermaid = convertToMermaid(parsed, {
                 showValues: show_values,
                 direction,
+                categoryMap,
             });
             return {
                 content: [
@@ -149,10 +152,24 @@ export function registerWorkflowVisualizeTools(server) {
         try {
             logger.info(`Hierarchical visualization: view=${view}`);
             let parsed = parseWorkflow(workflow);
-            // Fetch object_info for category-based section detection
-            const objectInfo = await getObjectInfo();
+            const categoryMap = await loadCachedCategoryMap();
+            const uiFormat = isUiFormat(parsed);
+            // Fetch object_info for category-based section detection; fall back to
+            // cached skill categories if ComfyUI is unreachable on an API workflow.
+            let objectInfo = {};
+            try {
+                objectInfo = await getObjectInfo();
+            }
+            catch (err) {
+                if (uiFormat || Object.keys(categoryMap).length === 0) {
+                    throw err;
+                }
+                logger.warn("Could not fetch object_info; falling back to cached skill categories", {
+                    error: err instanceof Error ? err.message : String(err),
+                });
+            }
             // Auto-detect and convert UI format
-            if (isUiFormat(parsed)) {
+            if (uiFormat) {
                 const converted = convertUiToApi(parsed, objectInfo);
                 parsed = converted.workflow;
             }
@@ -160,7 +177,7 @@ export function registerWorkflowVisualizeTools(server) {
             if (nodeCount === 0) {
                 throw new ValidationError("Workflow contains no nodes");
             }
-            const detection = detectSections(parsed, objectInfo);
+            const detection = detectSections(parsed, objectInfo, categoryMap);
             const { sections, virtualEdges, nodeToSection, getSetNodeIds } = detection;
             if (view === "summary") {
                 const text = generateSummary(parsed, sections, objectInfo, virtualEdges, nodeToSection, getSetNodeIds);

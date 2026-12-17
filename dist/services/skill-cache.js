@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { generateSkill } from "./skill-generator.js";
@@ -69,6 +69,30 @@ async function resolveVersion(source, deps) {
     }
     return `source-${shortHash(normalized)}`;
 }
+function parseCategoryMap(raw) {
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+        return undefined;
+    }
+    const map = {};
+    for (const [className, category] of Object.entries(raw)) {
+        if (typeof category === "string" && category.trim() && category.trim().toLowerCase() !== "unknown") {
+            map[className] = category.trim();
+        }
+    }
+    return Object.keys(map).length > 0 ? map : undefined;
+}
+export function extractCategoryMapFromSkillMarkdown(markdown) {
+    const map = {};
+    const pattern = /\*\*Class\*\*:\s*`([^`]+)`\s*\r?\n\*\*Category\*\*:\s*(.+)/g;
+    for (const match of markdown.matchAll(pattern)) {
+        const className = match[1]?.trim();
+        const category = match[2]?.trim();
+        if (className && category && category.toLowerCase() !== "unknown") {
+            map[className] = category;
+        }
+    }
+    return map;
+}
 function parseMetadata(raw) {
     try {
         const data = JSON.parse(raw);
@@ -76,11 +100,13 @@ function parseMetadata(raw) {
             typeof data.version === "string" &&
             typeof data.cachedAt === "string" &&
             typeof data.contentHash === "string") {
+            const categoryMap = parseCategoryMap(data.categoryMap);
             return {
                 source: data.source,
                 version: data.version,
                 cachedAt: data.cachedAt,
                 contentHash: data.contentHash,
+                ...(categoryMap ? { categoryMap } : {}),
             };
         }
     }
@@ -158,11 +184,13 @@ export async function generateSkillCached(source, options = {}, deps = defaultDe
         }
     }
     const markdown = await deps.generate(source);
+    const categoryMap = extractCategoryMapFromSkillMarkdown(markdown);
     const metadata = {
         source,
         version,
         cachedAt: deps.now().toISOString(),
         contentHash: contentHash(markdown),
+        ...(Object.keys(categoryMap).length > 0 ? { categoryMap } : {}),
     };
     try {
         await writeCachedSkill(dir, safeKey, markdown, metadata);
@@ -174,5 +202,46 @@ export async function generateSkillCached(source, options = {}, deps = defaultDe
         });
     }
     return { markdown, cacheHit: false, cacheDir: dir, safeKey, metadata };
+}
+export async function loadCachedCategoryMap(dir = cacheDir()) {
+    const merged = {};
+    let entries;
+    try {
+        entries = await readdir(dir, { withFileTypes: true });
+    }
+    catch (err) {
+        if (isNotFoundError(err))
+            return merged;
+        logger.warn("Skill cache directory unreadable for category lookup", {
+            dir,
+            error: err instanceof Error ? err.message : String(err),
+        });
+        return merged;
+    }
+    for (const entry of entries) {
+        if (!entry.isDirectory())
+            continue;
+        const entryDir = join(dir, entry.name);
+        try {
+            const metadataRaw = await readFile(join(entryDir, "metadata.json"), "utf-8");
+            const metadata = parseMetadata(metadataRaw);
+            if (metadata?.categoryMap) {
+                Object.assign(merged, metadata.categoryMap);
+                continue;
+            }
+        }
+        catch (err) {
+            if (!isNotFoundError(err))
+                continue;
+        }
+        try {
+            const markdown = await readFile(join(entryDir, "SKILL.md"), "utf-8");
+            Object.assign(merged, extractCategoryMapFromSkillMarkdown(markdown));
+        }
+        catch {
+            // Ignore missing or unreadable legacy SKILL.md entries.
+        }
+    }
+    return merged;
 }
 //# sourceMappingURL=skill-cache.js.map
