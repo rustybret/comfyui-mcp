@@ -97,6 +97,9 @@ describe("cloudhome_studio action/verb-based MCP tool", () => {
           );
         }
         if (url.endsWith("/userdata?dir=workflows")) {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        if (url.endsWith("/userdata?dir=workflows&recurse=true")) {
           return new Response(
             JSON.stringify([
               "01_Generative/UC_Art_Stage1_Concept.json",
@@ -265,5 +268,71 @@ describe("cloudhome_studio action/verb-based MCP tool", () => {
     const data = JSON.parse(res.content[0].text);
     expect(data.state).toBe("completed");
     expect(data.outputs["3"].images[0].filename).toBe("lantern_00001_.png");
+  });
+
+  it("upload action uploads local image to master and fans out to reachable workers while skipping mac-peer by default", async () => {
+    const { server, registered } = createFakeServer();
+    registerCloudhomeStudioTool(server);
+    const handler = registered.get("cloudhome_studio")!.handler;
+
+    const imgPath = join(toolkitRoot, "sample_prop.png");
+    writeFileSync(imgPath, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+
+    const uploadedUrls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.endsWith("/distributed/config")) {
+          return new Response(
+            JSON.stringify({
+              workers: [
+                { id: "vega64-altos-worker-02", host: "127.0.0.1", port: 8189, enabled: true },
+                { id: "mac-peer", host: "127.0.0.1", port: 7861, enabled: true },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/upload/image") && init?.method === "POST") {
+          uploadedUrls.push(url);
+          return new Response(
+            JSON.stringify({ name: "sample_prop.png", subfolder: "uc_art", type: "input" }),
+            { status: 200 },
+          );
+        }
+        return new Response("{}", { status: 404 });
+      }),
+    );
+
+    const res = await handler({
+      action: "upload",
+      file_path: imgPath,
+      subfolder: "uc_art",
+      master_url: MASTER_BASE,
+    });
+    expect(res.isError).toBeFalsy();
+    const data = JSON.parse(res.content[0].text);
+    expect(data.stored_name).toBe("uc_art/sample_prop.png");
+    expect(data.master_uploaded).toBe(true);
+    expect(data.worker_results).toEqual([
+      { worker_id: "vega64-altos-worker-02", uploaded: true, stored_name: "uc_art/sample_prop.png" },
+    ]);
+    expect(uploadedUrls).toHaveLength(2);
+    expect(uploadedUrls.some((u) => u.includes(":30188/upload/image"))).toBe(true);
+    expect(uploadedUrls.some((u) => u.includes(":8189/upload/image"))).toBe(true);
+    expect(uploadedUrls.some((u) => u.includes(":7861/upload/image"))).toBe(false);
+  });
+
+  it("upload action rejects missing local files with a validation error", async () => {
+    const { server, registered } = createFakeServer();
+    registerCloudhomeStudioTool(server);
+    const handler = registered.get("cloudhome_studio")!.handler;
+
+    const res = await handler({
+      action: "upload",
+      file_path: join(toolkitRoot, "does_not_exist.png"),
+      master_url: MASTER_BASE,
+    });
+    expect(res.isError).toBe(true);
   });
 });
